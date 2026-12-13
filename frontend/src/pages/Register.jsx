@@ -26,7 +26,7 @@ function Register({ onLoginClick }) {
       setLoading(true);
 
       const response = await fetch(
-        "http://127.0.0.1:5000/api/register",
+        "https://tripgenius-ai-fasd.onrender.com/api/register",
         {
           method: "POST",
           headers: {
