@@ -1,0 +1,17 @@
+# Environment variables and secrets
+.env
+**/.env
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+**/node_modules/
+frontend/dist/
+
+# Local files
+.DS_Store
