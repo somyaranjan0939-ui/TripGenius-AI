@@ -66,7 +66,7 @@ function HotelBooking({ userId }) {
 
     try {
       const response = await fetch(
-        "https://tripgenius-ai-fasd.onrender.com/api/book-hotel",
+        "http://127.0.0.1:5000/api/book-hotel",
         {
           method: "POST",
           headers: {

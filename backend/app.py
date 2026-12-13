@@ -10,14 +10,15 @@ from google import genai
 from database import get_db_connection
 from werkzeug.security import generate_password_hash, check_password_hash
 
-# Load environment variables
+
+# LOAD ENVIRONMENT VARIABLES
 load_dotenv()
 
-# Create Flask application
+# CREATE FLASK APPLICATION
 app = Flask(__name__)
 CORS(app)
 
-# Gemini AI connection
+# GEMINI AI CONNECTION
 api_key = os.getenv("GEMINI_API_KEY")
 client = genai.Client(api_key=api_key) if api_key else None
 
@@ -72,6 +73,7 @@ def register():
         }), 400
 
     hashed_password = generate_password_hash(password)
+
     connection = get_db_connection()
 
     if connection is None:
@@ -84,14 +86,16 @@ def register():
     try:
         cursor = connection.cursor()
 
-        cursor.execute(
-            """
+        cursor.execute("""
             INSERT INTO users (name, email, mobile, password)
             VALUES (%s, %s, %s, %s)
             RETURNING id;
-            """,
-            (name, email, mobile, hashed_password)
-        )
+        """, (
+            name,
+            email,
+            mobile,
+            hashed_password
+        ))
 
         user_id = cursor.fetchone()[0]
         connection.commit()
@@ -118,6 +122,7 @@ def register():
     finally:
         if cursor:
             cursor.close()
+
         connection.close()
 
 
@@ -146,14 +151,11 @@ def login():
     try:
         cursor = connection.cursor()
 
-        cursor.execute(
-            """
+        cursor.execute("""
             SELECT id, name, email, mobile, password
             FROM users
             WHERE email = %s;
-            """,
-            (email,)
-        )
+        """, (email,))
 
         user = cursor.fetchone()
 
@@ -182,6 +184,7 @@ def login():
     finally:
         if cursor:
             cursor.close()
+
         connection.close()
 
 
@@ -198,69 +201,106 @@ def book_hotel():
     guests = data.get("guests")
 
     hotels = {
-        "Luxury Beach Resort": {"destination": "Goa", "price": 3500},
-        "Mountain View Hotel": {"destination": "Manali", "price": 2800},
-        "Royal Heritage Hotel": {"destination": "Jaipur", "price": 3200}
+        "Luxury Beach Resort": {
+            "destination": "Goa",
+            "price": 3500
+        },
+        "Mountain View Hotel": {
+            "destination": "Manali",
+            "price": 2800
+        },
+        "Royal Heritage Hotel": {
+            "destination": "Jaipur",
+            "price": 3200
+        }
     }
 
-    if not all([user_id, hotel_name, destination, check_in, check_out, guests]):
-        return jsonify({"error": "All booking fields are required"}), 400
+    if not all([
+        user_id,
+        hotel_name,
+        destination,
+        check_in,
+        check_out,
+        guests
+    ]):
+        return jsonify({
+            "error": "All booking fields are required"
+        }), 400
 
     try:
-        guests = int(guests)
+        uuid.UUID(user_id)
 
-        if guests < 1 or guests > 20:
-            return jsonify({"error": "Guests must be between 1 and 20"}), 400
+        guests = int(guests)
 
         start_date = date.fromisoformat(str(check_in))
         end_date = date.fromisoformat(str(check_out))
 
     except (ValueError, TypeError):
-        return jsonify({"error": "Please enter valid booking details"}), 400
+        return jsonify({
+            "error": "Please enter valid booking details"
+        }), 400
+
+    if guests < 1 or guests > 20:
+        return jsonify({
+            "error": "Guests must be between 1 and 20"
+        }), 400
 
     if start_date < date.today():
-        return jsonify({"error": "Check-in date cannot be in the past"}), 400
+        return jsonify({
+            "error": "Check-in date cannot be in the past"
+        }), 400
 
     if end_date <= start_date:
-        return jsonify({"error": "Check-out must be after check-in"}), 400
+        return jsonify({
+            "error": "Check-out must be after check-in"
+        }), 400
 
     if hotel_name not in hotels:
-        return jsonify({"error": "Selected hotel is not available"}), 400
+        return jsonify({
+            "error": "Selected hotel is not available"
+        }), 400
 
     hotel = hotels[hotel_name]
 
     if hotel["destination"] != destination:
-        return jsonify({"error": "Hotel and destination do not match"}), 400
+        return jsonify({
+            "error": "Hotel and destination do not match"
+        }), 400
 
     nights = (end_date - start_date).days
-    price_per_night = hotel["price"]
-    total_price = price_per_night * nights
+    total_price = hotel["price"] * nights
 
     connection = get_db_connection()
 
     if connection is None:
-        return jsonify({"error": "Database connection failed"}), 500
+        return jsonify({
+            "error": "Database connection failed"
+        }), 500
 
     cursor = None
 
     try:
         cursor = connection.cursor()
 
-        # Verify user
+        # VERIFY USER
         cursor.execute(
-            "SELECT id FROM users WHERE id = %s;",
+            "SELECT id FROM users WHERE id = %s",
             (user_id,)
         )
 
         if cursor.fetchone() is None:
-            return jsonify({"error": "User not found. Please login again."}), 404
+            return jsonify({
+                "error": "User not found. Please login again."
+            }), 404
 
-        # Save booking using existing database columns
-        import uuid
+        # GENERATE BOOKING ID
         booking_id = str(uuid.uuid4())
 
-        booking_dates = f"{start_date.isoformat()} to {end_date.isoformat()}"
+        booking_dates = (
+            f"{start_date.isoformat()} to {end_date.isoformat()}"
+        )
 
+        # INSERT BOOKING INTO DATABASE
         cursor.execute("""
             INSERT INTO bookings (
                 id,
@@ -275,7 +315,10 @@ def book_hotel():
                 status,
                 booking_date
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+            VALUES (
+                %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s
+            );
         """, (
             booking_id,
             user_id,
@@ -305,7 +348,11 @@ def book_hotel():
 
     except Exception as error:
         connection.rollback()
-        app.logger.error("Hotel Booking Error: %s", error)
+
+        app.logger.error(
+            "Hotel Booking Error: %s",
+            error
+        )
 
         return jsonify({
             "error": "Unable to save hotel booking. Please try again."
@@ -325,7 +372,9 @@ def my_bookings(user_id):
     connection = get_db_connection()
 
     if connection is None:
-        return jsonify({"error": "Database connection failed"}), 500
+        return jsonify({
+            "error": "Database connection failed"
+        }), 500
 
     cursor = None
 
@@ -373,7 +422,10 @@ def my_bookings(user_id):
 
     except Exception as error:
         app.logger.error("Booking History Error: %s", error)
-        return jsonify({"error": "Unable to fetch booking history"}), 500
+
+        return jsonify({
+            "error": "Unable to fetch booking history"
+        }), 500
 
     finally:
         if cursor:
@@ -381,8 +433,10 @@ def my_bookings(user_id):
 
         connection.close()
 
+
 # BACKUP TRAVEL PLAN
 def create_backup_plan(destination, days, budget, travelers):
+
     plan = f"# Your {days}-Day Trip to {destination}\n\n"
 
     for day in range(1, days + 1):
@@ -420,6 +474,7 @@ Prices are estimates. Verify details before travelling.
 # AI TRAVEL PLANNER
 @app.route("/api/plan-trip", methods=["POST"])
 def plan_trip():
+
     data = request.get_json(silent=True) or {}
 
     destination = str(
@@ -427,7 +482,10 @@ def plan_trip():
     ).strip().title()
 
     days = data.get("days", 3)
-    budget = str(data.get("budget", "Medium")).strip()
+
+    budget = str(
+        data.get("budget", "Medium")
+    ).strip()
 
     travelers = data.get(
         "travellers",
@@ -554,14 +612,17 @@ Return only the travel itinerary.
 
             except Exception as error:
                 app.logger.error(
-                    "Gemini API Error: %s", error
+                    "Gemini API Error: %s",
+                    error
                 )
 
                 if attempt < 2:
                     time.sleep(2 ** attempt)
 
     if not plan:
-        app.logger.warning("Using backup travel itinerary")
+        app.logger.warning(
+            "Using backup travel itinerary"
+        )
 
         plan = create_backup_plan(
             destination,
@@ -578,6 +639,8 @@ Return only the travel itinerary.
         "plan": plan,
         "estimated_cost": estimated_cost
     }), 200
+
+
 # RUN SERVER
 if __name__ == "__main__":
     app.run(
