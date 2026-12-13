@@ -1,5 +1,6 @@
 import os
 import time
+import uuid
 from datetime import date
 
 from flask import Flask, request, jsonify
@@ -189,87 +190,48 @@ def login():
 def book_hotel():
     data = request.get_json(silent=True) or {}
 
-    user_id = data.get("user_id")
+    user_id = str(data.get("user_id", "")).strip()
     hotel_name = str(data.get("hotel_name", "")).strip()
     destination = str(data.get("destination", "")).strip()
     check_in = data.get("check_in")
     check_out = data.get("check_out")
     guests = data.get("guests")
 
-    # Available demo hotels and prices
     hotels = {
-        "Luxury Beach Resort": {
-            "destination": "Goa",
-            "price": 3500
-        },
-        "Mountain View Hotel": {
-            "destination": "Manali",
-            "price": 2800
-        },
-        "Royal Heritage Hotel": {
-            "destination": "Jaipur",
-            "price": 3200
-        }
+        "Luxury Beach Resort": {"destination": "Goa", "price": 3500},
+        "Mountain View Hotel": {"destination": "Manali", "price": 2800},
+        "Royal Heritage Hotel": {"destination": "Jaipur", "price": 3200}
     }
 
-    # Validate required fields
-    if not all([
-        user_id,
-        hotel_name,
-        destination,
-        check_in,
-        check_out,
-        guests
-    ]):
-        return jsonify({
-            "error": "All booking fields are required"
-        }), 400
+    if not all([user_id, hotel_name, destination, check_in, check_out, guests]):
+        return jsonify({"error": "All booking fields are required"}), 400
 
     try:
-        user_id = int(user_id)
         guests = int(guests)
 
-        if user_id <= 0:
-            raise ValueError()
-
         if guests < 1 or guests > 20:
-            return jsonify({
-                "error": "Guests must be between 1 and 20"
-            }), 400
+            return jsonify({"error": "Guests must be between 1 and 20"}), 400
 
         start_date = date.fromisoformat(str(check_in))
         end_date = date.fromisoformat(str(check_out))
 
     except (ValueError, TypeError):
-        return jsonify({
-            "error": "Please enter valid booking details"
-        }), 400
+        return jsonify({"error": "Please enter valid booking details"}), 400
 
-    # Validate booking dates
     if start_date < date.today():
-        return jsonify({
-            "error": "Check-in date cannot be in the past"
-        }), 400
+        return jsonify({"error": "Check-in date cannot be in the past"}), 400
 
     if end_date <= start_date:
-        return jsonify({
-            "error": "Check-out must be after check-in"
-        }), 400
+        return jsonify({"error": "Check-out must be after check-in"}), 400
 
-    # Validate hotel
     if hotel_name not in hotels:
-        return jsonify({
-            "error": "Selected hotel is not available"
-        }), 400
+        return jsonify({"error": "Selected hotel is not available"}), 400
 
     hotel = hotels[hotel_name]
 
     if hotel["destination"] != destination:
-        return jsonify({
-            "error": "Hotel and destination do not match"
-        }), 400
+        return jsonify({"error": "Hotel and destination do not match"}), 400
 
-    # Calculate price on backend
     nights = (end_date - start_date).days
     price_per_night = hotel["price"]
     total_price = price_per_night * nights
@@ -277,63 +239,57 @@ def book_hotel():
     connection = get_db_connection()
 
     if connection is None:
-        return jsonify({
-            "error": "Database connection failed"
-        }), 500
+        return jsonify({"error": "Database connection failed"}), 500
 
     cursor = None
 
     try:
         cursor = connection.cursor()
 
-        # Check whether user exists
+        # Verify user
         cursor.execute(
             "SELECT id FROM users WHERE id = %s;",
             (user_id,)
         )
 
         if cursor.fetchone() is None:
-            return jsonify({
-                "error": "User not found. Please login again."
-            }), 404
+            return jsonify({"error": "User not found. Please login again."}), 404
 
-        # Save booking request
-        cursor.execute(
-            """
+        # Save booking using existing database columns
+        import uuid
+        booking_id = str(uuid.uuid4())
+
+        booking_dates = f"{start_date.isoformat()} to {end_date.isoformat()}"
+
+        cursor.execute("""
             INSERT INTO bookings (
+                id,
                 user_id,
-                booking_type,
-                booking_date,
+                type,
+                title,
+                location,
+                dates,
+                nights,
+                guests,
+                total_amount,
                 status,
-                hotel_name,
-                destination,
-                check_in,
-                check_out,
-                guests,
-                price_per_night,
-                total_price
+                booking_date
             )
-            VALUES (
-                %s, %s, CURRENT_TIMESTAMP, %s,
-                %s, %s, %s, %s, %s, %s, %s
-            )
-            RETURNING id;
-            """,
-            (
-                user_id,
-                "Hotel",
-                "Requested",
-                hotel_name,
-                destination,
-                start_date,
-                end_date,
-                guests,
-                price_per_night,
-                total_price
-            )
-        )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+        """, (
+            booking_id,
+            user_id,
+            "Hotel",
+            hotel_name,
+            destination,
+            booking_dates,
+            nights,
+            str(guests),
+            total_price,
+            "Requested",
+            date.today().isoformat()
+        ))
 
-        booking_id = cursor.fetchone()[0]
         connection.commit()
 
         return jsonify({
@@ -343,14 +299,12 @@ def book_hotel():
             "destination": destination,
             "nights": nights,
             "guests": guests,
-            "price_per_night": price_per_night,
             "total_price": total_price,
             "status": "Requested"
         }), 201
 
     except Exception as error:
         connection.rollback()
-
         app.logger.error("Hotel Booking Error: %s", error)
 
         return jsonify({
@@ -360,10 +314,12 @@ def book_hotel():
     finally:
         if cursor:
             cursor.close()
+
         connection.close()
 
+
 # USER BOOKING HISTORY API
-@app.route("/api/my-bookings/<int:user_id>", methods=["GET"])
+@app.route("/api/my-bookings/<user_id>", methods=["GET"])
 def my_bookings(user_id):
 
     connection = get_db_connection()
@@ -376,25 +332,22 @@ def my_bookings(user_id):
     try:
         cursor = connection.cursor()
 
-        cursor.execute(
-            """
+        cursor.execute("""
             SELECT
                 id,
-                hotel_name,
-                destination,
-                check_in,
-                check_out,
+                type,
+                title,
+                location,
+                dates,
+                nights,
                 guests,
-                price_per_night,
-                total_price,
+                total_amount,
                 status,
                 booking_date
             FROM bookings
             WHERE user_id = %s
-            ORDER BY booking_date DESC;
-            """,
-            (user_id,)
-        )
+            ORDER BY created_at DESC;
+        """, (user_id,))
 
         rows = cursor.fetchall()
 
@@ -403,15 +356,15 @@ def my_bookings(user_id):
         for row in rows:
             bookings.append({
                 "id": row[0],
-                "hotel_name": row[1],
-                "destination": row[2],
-                "check_in": str(row[3]),
-                "check_out": str(row[4]),
-                "guests": row[5],
-                "price_per_night": float(row[6]),
-                "total_price": float(row[7]),
+                "type": row[1],
+                "title": row[2],
+                "location": row[3],
+                "dates": row[4],
+                "nights": row[5],
+                "guests": row[6],
+                "total_amount": float(row[7]),
                 "status": row[8],
-                "booking_date": str(row[9])
+                "booking_date": row[9]
             })
 
         return jsonify({
@@ -420,13 +373,14 @@ def my_bookings(user_id):
 
     except Exception as error:
         app.logger.error("Booking History Error: %s", error)
-        return jsonify({"error": "Unable to fetch bookings"}), 500
+        return jsonify({"error": "Unable to fetch booking history"}), 500
 
     finally:
         if cursor:
             cursor.close()
 
         connection.close()
+
 # BACKUP TRAVEL PLAN
 def create_backup_plan(destination, days, budget, travelers):
     plan = f"# Your {days}-Day Trip to {destination}\n\n"
