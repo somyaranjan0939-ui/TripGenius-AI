@@ -201,71 +201,39 @@ def book_hotel():
     guests = data.get("guests")
 
     hotels = {
-        "Luxury Beach Resort": {
-            "destination": "Goa",
-            "price": 3500
-        },
-        "Mountain View Hotel": {
-            "destination": "Manali",
-            "price": 2800
-        },
-        "Royal Heritage Hotel": {
-            "destination": "Jaipur",
-            "price": 3200
-        }
+        "Luxury Beach Resort": {"destination": "Goa", "price": 3500},
+        "Mountain View Hotel": {"destination": "Manali", "price": 2800},
+        "Royal Heritage Hotel": {"destination": "Jaipur", "price": 3200}
     }
 
-    if not all([
-        user_id,
-        hotel_name,
-        destination,
-        check_in,
-        check_out,
-        guests
-    ]):
-        return jsonify({
-            "error": "All booking fields are required"
-        }), 400
+    if not all([user_id, hotel_name, destination, check_in, check_out, guests]):
+        return jsonify({"error": "All booking fields are required"}), 400
 
     try:
         uuid.UUID(user_id)
-
         guests = int(guests)
-
         start_date = date.fromisoformat(str(check_in))
         end_date = date.fromisoformat(str(check_out))
 
     except (ValueError, TypeError):
-        return jsonify({
-            "error": "Please enter valid booking details"
-        }), 400
+        return jsonify({"error": "Please enter valid booking details"}), 400
 
     if guests < 1 or guests > 20:
-        return jsonify({
-            "error": "Guests must be between 1 and 20"
-        }), 400
+        return jsonify({"error": "Guests must be between 1 and 20"}), 400
 
     if start_date < date.today():
-        return jsonify({
-            "error": "Check-in date cannot be in the past"
-        }), 400
+        return jsonify({"error": "Check-in date cannot be in the past"}), 400
 
     if end_date <= start_date:
-        return jsonify({
-            "error": "Check-out must be after check-in"
-        }), 400
+        return jsonify({"error": "Check-out must be after check-in"}), 400
 
     if hotel_name not in hotels:
-        return jsonify({
-            "error": "Selected hotel is not available"
-        }), 400
+        return jsonify({"error": "Selected hotel is not available"}), 400
 
     hotel = hotels[hotel_name]
 
     if hotel["destination"] != destination:
-        return jsonify({
-            "error": "Hotel and destination do not match"
-        }), 400
+        return jsonify({"error": "Hotel and destination do not match"}), 400
 
     nights = (end_date - start_date).days
     total_price = hotel["price"] * nights
@@ -273,16 +241,14 @@ def book_hotel():
     connection = get_db_connection()
 
     if connection is None:
-        return jsonify({
-            "error": "Database connection failed"
-        }), 500
+        return jsonify({"error": "Database connection failed"}), 500
 
     cursor = None
 
     try:
         cursor = connection.cursor()
 
-        # VERIFY USER
+        # Verify user
         cursor.execute(
             "SELECT id FROM users WHERE id = %s",
             (user_id,)
@@ -293,14 +259,14 @@ def book_hotel():
                 "error": "User not found. Please login again."
             }), 404
 
-        # GENERATE BOOKING ID
-        booking_id = str(uuid.uuid4())
+        # Generate 30-character booking ID
+        booking_id = uuid.uuid4().hex[:30]
 
         booking_dates = (
             f"{start_date.isoformat()} to {end_date.isoformat()}"
         )
 
-        # INSERT BOOKING INTO DATABASE
+        # Save booking in Neon PostgreSQL
         cursor.execute("""
             INSERT INTO bookings (
                 id,
@@ -315,44 +281,37 @@ def book_hotel():
                 status,
                 booking_date
             )
-            VALUES (
-                %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s
-            );
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """, (
             booking_id,
             user_id,
-            "Hotel",
+            "hotel",
             hotel_name,
             destination,
             booking_dates,
             nights,
             str(guests),
             total_price,
-            "Requested",
+            "Confirmed",
             date.today().isoformat()
         ))
 
         connection.commit()
 
         return jsonify({
-            "message": "Hotel booking request saved successfully!",
+            "message": "Hotel booking record saved successfully!",
             "booking_id": booking_id,
             "hotel_name": hotel_name,
             "destination": destination,
             "nights": nights,
             "guests": guests,
             "total_price": total_price,
-            "status": "Requested"
+            "status": "Confirmed"
         }), 201
 
     except Exception as error:
         connection.rollback()
-
-        app.logger.error(
-            "Hotel Booking Error: %s",
-            error
-        )
+        app.logger.error("Hotel Booking Error: %s", error)
 
         return jsonify({
             "error": "Unable to save hotel booking. Please try again."
@@ -363,8 +322,6 @@ def book_hotel():
             cursor.close()
 
         connection.close()
-
-
 # USER BOOKING HISTORY API
 @app.route("/api/my-bookings/<user_id>", methods=["GET"])
 def my_bookings(user_id):

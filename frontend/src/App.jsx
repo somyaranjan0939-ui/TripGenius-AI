@@ -20,6 +20,10 @@ function App() {
 
   const [authPage, setAuthPage] = useState("home");
   const [currentUser, setCurrentUser] = useState(null);
+  const [bookings, setBookings] = useState([]);
+  const [bookingsLoading, setBookingsLoading] = useState(false);
+  const [showBookings, setShowBookings] = useState(false);
+  const [bookingsError, setBookingsError] = useState("");
 
   const formatINR = (amount) =>
     new Intl.NumberFormat("en-IN", {
@@ -121,6 +125,44 @@ function App() {
 
     alert("You have logged out successfully!");
   };
+  // FETCH USER BOOKING HISTORY
+const handleBookingHistory = async () => {
+  if (!currentUser?.id) {
+    alert("Please login first!");
+    return;
+  }
+
+  setShowBookings(true);
+  setBookingsLoading(true);
+  setBookingsError("");
+
+  setTimeout(() => {
+    document.getElementById("booking-history")?.scrollIntoView({
+      behavior: "smooth"
+    });
+  }, 100);
+
+  try {
+    const response = await fetch(
+      `https://tripgenius-ai-fasd.onrender.com/api/my-bookings/${encodeURIComponent(currentUser.id)}`
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Unable to load booking history");
+    }
+
+    setBookings(
+      Array.isArray(data.bookings) ? data.bookings : []
+    );
+
+  } catch (error) {
+    setBookingsError(error.message);
+  } finally {
+    setBookingsLoading(false);
+  }
+};
 
   // Popular destinations
   const destinations = [
@@ -177,6 +219,9 @@ function App() {
 
           {currentUser ? (
             <>
+            <button onClick={handleBookingHistory}>
+  My Bookings
+</button>
               <span>
                 Welcome, {currentUser.name}!
               </span>
@@ -423,6 +468,57 @@ function App() {
       <section id="hotels">
         <HotelBooking userId={currentUser?.id} />
       </section>
+      {/* MY BOOKING HISTORY */}
+{showBookings && (
+  <section id="booking-history" className="about">
+
+    <h2>📋 My Booking History</h2>
+
+    {bookingsLoading && <p>Loading your bookings...</p>}
+
+    {bookingsError && (
+      <p style={{ color: "red" }}>{bookingsError}</p>
+    )}
+
+    {!bookingsLoading &&
+      !bookingsError &&
+      bookings.length === 0 && (
+        <p>No bookings found.</p>
+      )}
+
+    {!bookingsLoading &&
+      bookings.map((booking) => (
+        <div
+          key={booking.id}
+          style={{
+            background: "white",
+            padding: "20px",
+            margin: "15px auto",
+            maxWidth: "650px",
+            borderRadius: "12px",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
+            textAlign: "left"
+          }}
+        >
+          <h3>{booking.title}</h3>
+          <p>📍 Destination: {booking.location}</p>
+          <p>📅 Dates: {booking.dates}</p>
+          <p>🌙 Nights: {booking.nights}</p>
+          <p>👥 Guests: {booking.guests}</p>
+
+          <h3>Total: {formatINR(booking.total_amount)}</h3>
+
+          <p>Status: <strong>{booking.status}</strong></p>
+          <p>Booking Date: {booking.booking_date}</p>
+        </div>
+      ))}
+
+    <button onClick={() => setShowBookings(false)}>
+      Close Booking History
+    </button>
+
+  </section>
+)}
 
       {/* ABOUT */}
       <section className="about" id="about">
